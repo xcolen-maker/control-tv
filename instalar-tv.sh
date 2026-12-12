@@ -13,12 +13,7 @@ mkdir -p ~/tv-remote
 cp -r "$SRC"/server.js "$SRC"/public ~/tv-remote/
 echo ">> Configurando arranque automatico..."
 mkdir -p ~/.termux/boot
-cat > ~/.termux/boot/tv-remote.sh <<'EOF'
-#!/data/data/com.termux/files/usr/bin/sh
-termux-wake-lock
-cd ~/tv-remote
-while true; do node server.js >> ~/tv-remote/log.txt 2>&1; sleep 3; done
-EOF
+cp "$SRC/boot.sh" ~/.termux/boot/tv-remote.sh
 chmod +x ~/.termux/boot/tv-remote.sh
 
 echo ""

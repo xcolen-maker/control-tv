@@ -34,6 +34,8 @@ function loadConfig() {
 }
 function saveConfig() { fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2)); }
 let config = loadConfig();
+// Dentro de la TV siempre se controla a sí misma (ignora una IP mal puesta desde Ajustes).
+if (ON_TV) config.tvIp = '127.0.0.1';
 
 // ---------- ADB ----------
 function findAdb() {
@@ -82,7 +84,25 @@ async function isConnected() {
   return r.out.split('\n').some((l) => l.startsWith(serial()) && /\tdevice/.test(l));
 }
 
-async function connectTv() {
+// Antes de cualquier acción que lea la TV: si no hay conexión, intenta reconectar y si no, avisa claro.
+const NOT_LINKED = 'La TV no está conectada. Andá a Ajustes → "Vincular la TV" y poné el puerto y el código que muestra la TV.';
+async function requireTv() {
+  if (await isConnected()) return;
+  const r = await connectTv();
+  if (!r.connected) throw new Error(NOT_LINKED);
+}
+
+// Una sola búsqueda a la vez: si ya hay una en curso, todos esperan la misma.
+let connecting = null;
+function connectTv() {
+  if (!connecting) connecting = doConnectTv().finally(() => { connecting = null; });
+  return connecting;
+}
+// Puertos de la TV que se sabe que no son ADB (Cast, control remoto de Google, etc.)
+const NOT_ADB_PORTS = new Set([3000, 5037, 6466, 6467, 8008, 8009, 8012, 8443, 9000, 10001, 10042]);
+
+async function doConnectTv() {
+  if (await isConnected()) return { connected: true, message: 'ya conectada' };
   if (shellProc) { shellProc.kill(); shellProc = null; }
   const ip = config.tvIp.split(':')[0];
   const tries = [];
@@ -99,15 +119,51 @@ async function connectTv() {
     const f = line.match(/_adb-tls-connect\._tcp\.?\s+(\d+\.\d+\.\d+\.\d+):(\d+)/);
     if (f && (ON_TV || f[1] === ip)) tries.push(`${ON_TV ? '127.0.0.1' : f[1]}:${f[2]}`);
   }
+  if (ON_TV && config.lastPort) tries.unshift(`127.0.0.1:${config.lastPort}`);
   let msg = '';
-  for (const s of [...new Set(tries)]) {
+  const attempt = async (s) => {
     currentSerial = s;
     const r = await adb(['connect', s], 15000);
     msg = (r.out + r.err).trim();
-    if (await isConnected()) return { connected: true, message: msg };
+    // La TV tarda un momento en aceptar (TLS): se espera hasta ~4 s antes de darlo por fallado.
+    for (let i = 0; i < 8; i++) {
+      if (await isConnected()) {
+        const port = s.split(':')[1];
+        if (ON_TV && port !== config.lastPort) { config.lastPort = port; saveConfig(); }
+        return true;
+      }
+      if (/refused|failed|cannot/i.test(msg)) break;
+      await sleep(500);
+    }
+    await adb(['disconnect', s], 5000); // no dejar entradas "offline" que confundan
+    return false;
+  };
+  for (const s of [...new Set(tries)]) if (await attempt(s)) return { connected: true, message: msg };
+  // Dentro de la TV: el puerto de "depuración inalámbrica" cambia en cada reinicio y no se publica.
+  // Se buscan los puertos abiertos en la propia TV y se prueba adb en cada uno.
+  if (ON_TV) {
+    for (const port of await scanLocalPorts(30000, 49999)) {
+      if (String(port) === String(PORT) || NOT_ADB_PORTS.has(port)) continue;
+      if (await attempt(`127.0.0.1:${port}`)) return { connected: true, message: msg };
+    }
   }
   currentSerial = null;
   return { connected: false, message: msg };
+}
+
+function scanLocalPorts(from, to) {
+  const net = require('net');
+  const open = [];
+  let next = from;
+  const probe = (port) => new Promise((res) => {
+    const s = net.connect({ host: '127.0.0.1', port });
+    const done = (ok) => { s.destroy(); if (ok) open.push(port); res(); };
+    s.setTimeout(300, () => done(false));
+    s.once('connect', () => done(true));
+    s.once('error', () => done(false));
+  });
+  const worker = async () => { while (next <= to) await probe(next++); };
+  return Promise.all(Array.from({ length: 400 }, worker)).then(() => open.sort((a, b) => a - b));
 }
 
 // ---------- Acciones ----------
@@ -130,6 +186,7 @@ function shellText(text) {
 }
 
 async function listApps() {
+  await requireTv();
   let pkgs = new Set();
   const r = await sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER');
   for (const m of r.out.matchAll(/([a-zA-Z][\w.]+)\/[\w.$]+/g)) pkgs.add(m[1]);
@@ -144,6 +201,7 @@ let cachedTizenTube = null;
 async function tizentubePackage() {
   if (config.tizentubePackage) return config.tizentubePackage;
   if (cachedTizenTube) return cachedTizenTube;
+  await requireTv();
   const r = await sh('pm list packages');
   const all = [...r.out.matchAll(/package:([\w.]+)/g)].map((m) => m[1]);
   cachedTizenTube = all.find((p) => /tizentube/i.test(p)) || all.find((p) => /reisxd/i.test(p)) || null;
@@ -193,11 +251,11 @@ function kickTypeKeys(slug) {
 }
 let kickBusy = false;
 async function openKick(slug) {
+  await requireTv();
   const pkgs = await sh(`pm list packages ${KICK_PKG}`);
-  if (!pkgs.out.includes(`package:${KICK_PKG}`)) {
-    await sh(`am start -a android.intent.action.VIEW -d 'https://kick.com/${slug}'`);
-    return { mode: 'browser' };
-  }
+  if (!pkgs.ok) throw new Error(NOT_LINKED);
+  // Siempre la app de Kick: si no está instalada se avisa (nunca se abre la web).
+  if (!pkgs.out.includes(`package:${KICK_PKG}`)) throw new Error('La app de Kick no está instalada en la TV. Instalala desde el Play Store.');
   if (kickBusy) return { mode: 'busy' };
   kickBusy = true;
   (async () => {
@@ -260,7 +318,7 @@ const routes = {
     urls: (await lanIps()).map((ip) => `http://${ip}:${PORT}`), config,
   }),
   'POST /api/connect': async (b) => {
-    if (b.ip) { config.tvIp = b.ip.trim(); saveConfig(); }
+    if (b.ip && !ON_TV) { config.tvIp = b.ip.trim(); saveConfig(); }
     cachedTizenTube = null; currentSerial = null;
     return connectTv();
   },
@@ -277,6 +335,7 @@ const routes = {
     return { paired: true, ...(await connectTv()) };
   },
   'POST /api/key': async (b) => {
+    if (!shellProc && !(await isConnected())) throw new Error(NOT_LINKED);
     const code = KEYS[b.key] ?? Number(b.code);
     if (!Number.isFinite(code)) throw new Error('Tecla desconocida');
     fire(b.long ? `input keyevent --longpress ${code}` : `input keyevent ${code}`);
@@ -291,7 +350,7 @@ const routes = {
   },
   'POST /api/clear': async () => { fire(`input keyevent 123 ${'67 '.repeat(60)}`); return { ok: true }; },
   'GET /api/apps': async () => ({ apps: await listApps(), tizentube: await tizentubePackage() }),
-  'POST /api/launch': async (b) => { await launch(b.pkg); return { ok: true }; },
+  'POST /api/launch': async (b) => { await requireTv(); await launch(b.pkg); return { ok: true }; },
   'POST /api/tizentube': async () => {
     const pkg = await tizentubePackage();
     if (!pkg) throw new Error('No encontré TizenTube instalado en la TV.');
@@ -304,6 +363,8 @@ const routes = {
   },
   'POST /api/settings': async () => { await sh('am start -a android.settings.SETTINGS'); return { ok: true }; },
   'POST /api/close': async () => ({ closed: await closeForeground() }),
+  // Reinicia el servidor: el loop de boot.sh lo vuelve a levantar con la versión nueva.
+  'POST /api/restart': async () => { setTimeout(() => process.exit(0), 300); return { ok: true }; },
   'POST /api/config': async (b) => {
     for (const k of ['tizentubePackage', 'searchMode', 'youtubeChannels', 'kickChannels']) if (k in b) config[k] = b[k];
     cachedTizenTube = null; saveConfig(); return { config };

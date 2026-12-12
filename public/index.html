@@ -86,6 +86,10 @@ h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
 .chan b{display:block;font-size:17px}.chan small{color:var(--muted)}
 .chan .go{margin-left:auto;font-size:13px;padding:6px 10px;border-radius:10px;background:#0003;color:var(--muted)}
 .yt .av{background:#ff0033}.kick .av{background:#53fc18;color:#000}
+.chan .av{position:relative;overflow:visible;width:52px;height:52px}
+.chan .av img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.yt .av:has(img)::after,.kick .av:has(img)::after{content:'';position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;border:2px solid var(--surface);background:#ff0033 center/10px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 2l5 3-5 3z' fill='%23fff'/%3E%3C/svg%3E")}
+.kick .av:has(img)::after{background:#53fc18 center/9px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 1h2v3l2-3h2.5L6 5l2.5 4H6L4 6v3H2z' fill='%23000'/%3E%3C/svg%3E")}
 .field{margin-bottom:12px}.field label{display:block;color:var(--muted);font-size:14px;margin-bottom:6px}
 .primary{background:var(--purple-1);border-radius:14px;padding:14px;font-weight:700;width:100%}
 .secondary{background:var(--surface-2);border-radius:14px;padding:12px;font-weight:600}
@@ -119,6 +123,7 @@ h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
       <button class="round" id="btnTizen" aria-label="Abrir TizenTube"><svg viewBox="0 0 24 24" fill="#ff0033"><path d="M21.6 7.2a2.6 2.6 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.6 2.6 0 0 0 2.4 7.2 27 27 0 0 0 2 12a27 27 0 0 0 .4 4.8 2.6 2.6 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.6 2.6 0 0 0 1.8-1.8A27 27 0 0 0 22 12a27 27 0 0 0-.4-4.8Z"/><path fill="#fff" d="m10 15 5.2-3L10 9z"/></svg></button>
     </div>
 
+    <button id="linkBanner" style="display:none;width:100%;background:#3a1010;border:1px solid #ef535066;color:#ffd6d6;border-radius:16px;padding:12px 14px;margin:-6px 0 14px;text-align:left;font-size:15px">⚠️ La TV no está vinculada. <b>Tocá acá para vincularla</b> (una sola vez).</button>
     <div class="row3">
       <button class="btn" data-sheet="kb" aria-label="Teclado"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="5" width="20" height="14" rx="2.5"/><g fill="#26262b"><rect x="5" y="8" width="2" height="2"/><rect x="8.5" y="8" width="2" height="2"/><rect x="12" y="8" width="2" height="2"/><rect x="15.5" y="8" width="2" height="2"/><rect x="5" y="11.5" width="2" height="2"/><rect x="8.5" y="11.5" width="2" height="2"/><rect x="12" y="11.5" width="2" height="2"/><rect x="15.5" y="11.5" width="2" height="2"/><rect x="7" y="15" width="10" height="1.8"/></g></svg></button>
       <button class="btn" data-sheet="num" style="font-size:22px;letter-spacing:1px">123</button>
@@ -175,7 +180,7 @@ h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
     <h2>Canales</h2>
     <h3>YouTube · buscar en TizenTube</h3>
     <div id="ytList"></div>
-    <h3>Kick · en vivo directo</h3>
+    <h3>Kick · abrir en la app</h3>
     <div id="kickList"></div>
     <h3>Buscar otra cosa en TizenTube</h3>
     <div style="display:flex;gap:8px"><input id="freeSearch" placeholder="Ej: resumen Boca" enterkeyhint="search"><button class="primary" style="width:auto;padding:0 18px" id="freeSearchBtn">Buscar</button></div>
@@ -185,7 +190,7 @@ h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
   <section class="view" id="v-settings">
     <h2>Ajustes</h2>
     <div class="field" id="urlBox" style="display:none"><label>Dirección para abrir en el celular</label><div id="urls" style="font-size:18px;font-weight:700;user-select:text;-webkit-user-select:text"></div></div>
-    <div class="field"><label>IP de la TV (127.0.0.1 si el control corre dentro de la TV)</label><input id="ip" placeholder="192.168.1.50" inputmode="decimal"></div>
+    <div class="field" id="ipField"><label>IP de la TV</label><input id="ip" placeholder="192.168.1.50" inputmode="decimal"></div>
     <button class="primary" id="connectBtn">Conectar</button>
     <p class="help" id="connectMsg"></p>
 
@@ -394,19 +399,34 @@ $('#reloadApps').addEventListener('click', loadApps);
 // ---------- Canales ----------
 let cfg = {};
 function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase(); }
+// Fotos de perfil reales (las mismas que muestran TizenTube y la app de Kick en la TV).
+const LOGOS = {
+  yt: { 'davoo xeneize': 'logos/yt-davooxeneize.jpg', 'la cobra': 'logos/yt-lacobra.jpg', 'benitosdr': 'logos/yt-benitosdr.jpg', 'benito sdr': 'logos/yt-benitosdr.jpg' },
+  kick: { davooxeneize: 'logos/kick-davooxeneize.webp', lacobraaa: 'logos/kick-lacobraaa.webp' },
+};
+function setAvatar(el, src, name) {
+  el.textContent = initials(name);
+  if (!src) return;
+  const img = new Image();
+  img.alt = ''; img.decoding = 'async';
+  img.onload = () => { el.textContent = ''; el.appendChild(img); };
+  img.src = src;
+}
 function renderChannels() {
   const yt = $('#ytList'), kk = $('#kickList'); yt.innerHTML = ''; kk.innerHTML = '';
   for (const c of cfg.youtubeChannels || []) {
     const b = document.createElement('button'); b.className = 'chan yt';
     b.innerHTML = `<span class="av"></span><span><b></b><small></small></span><span class="go">Buscar</span>`;
-    b.querySelector('.av').textContent = initials(c.name); b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'TizenTube: "' + c.query + '"';
+    setAvatar(b.querySelector('.av'), c.logo || LOGOS.yt[(c.query || c.name).toLowerCase()] || LOGOS.yt[c.name.toLowerCase()], c.name);
+    b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'TizenTube: "' + c.query + '"';
     b.addEventListener('click', () => search(c.query));
     yt.appendChild(b);
   }
   for (const c of cfg.kickChannels || []) {
     const b = document.createElement('button'); b.className = 'chan kick';
     b.innerHTML = `<span class="av"></span><span><b></b><small></small></span><span class="go">En vivo</span>`;
-    b.querySelector('.av').textContent = initials(c.name); b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'kick.com/' + c.slug;
+    setAvatar(b.querySelector('.av'), c.logo || LOGOS.kick[String(c.slug).toLowerCase()], c.name);
+    b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'App de Kick · ' + c.slug;
     b.addEventListener('click', async () => { buzz(); const r = await api('kick', { slug: c.slug }); if (r.ok) toast(r.mode === 'busy' ? 'Ya estoy abriendo Kick, esperá…' : 'Abriendo Kick: ' + c.name + ' (≈20 s)'); });
     kk.appendChild(b);
   }
@@ -421,12 +441,14 @@ $('#freeSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') sea
 function setStatus(on, ip) {
   $('#dot').classList.toggle('on', on);
   $('#statusTxt').textContent = on ? 'Conectado · ' + ip : (ip ? 'Desconectado · ' + ip : 'Configurá la TV en Ajustes');
+  $('#linkBanner').style.display = on ? 'none' : 'block';
 }
+$('#linkBanner').addEventListener('click', () => { $('[data-view=settings]').click(); setTimeout(() => $('#pairPort').focus(), 100); });
 async function refresh() {
   const s = await api('status');
   if (!s.config) return;
   cfg = s.config; setStatus(s.connected, s.tvIp);
-  if (s.onTv) $('#tvName').textContent = 'Chromecast';
+  if (s.onTv) { $('#tvName').textContent = 'Chromecast'; $('#ipField').style.display = 'none'; $('#connectBtn').textContent = 'Reconectar'; }
   if (s.urls && s.urls.length) { $('#urlBox').style.display = ''; $('#urls').textContent = s.urls.join('  ·  '); }
   $('#ip').value = s.tvIp || ''; $('#ttPkg').value = cfg.tizentubePackage || ''; $('#searchMode').value = cfg.searchMode || 'intent';
   renderChannels();
