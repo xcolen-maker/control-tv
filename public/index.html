@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#111114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Control TV</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{
+  --bg:#111114; --surface:#26262b; --surface-2:#323238; --black:#000; --text:#f4f4f6; --muted:#9a9aa3;
+  --purple-1:#7224d6; --purple-2:#4e0f9e; --red:#ef5350; --ok:#3ecf8e; --radius:22px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+input,textarea,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid #3a3a42;border-radius:14px;padding:12px 14px;width:100%;user-select:text;-webkit-user-select:text;font-size:16px}
+main{flex:1;overflow-y:auto;padding:max(12px,env(safe-area-inset-top)) 16px 16px;max-width:480px;width:100%;margin:0 auto}
+.view{display:none}.view.active{display:block}
+
+/* Header */
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.round{width:62px;height:62px;border-radius:50%;background:var(--surface);border:1px solid #333;display:grid;place-items:center;flex:none}
+.round svg{width:30px;height:30px}
+.title{flex:1;min-width:0}
+.title b{display:block;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title small{color:var(--muted);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--red)}.dot.on{background:var(--ok)}
+
+/* Buttons */
+.btn{background:var(--surface);border-radius:var(--radius);display:grid;place-items:center;min-height:62px;font-weight:600;font-size:18px;transition:transform .08s,filter .08s}
+.btn:active,.round:active,.pad button:active{transform:scale(.94);filter:brightness(1.35)}
+.btn.dark{background:var(--black)}
+.btn svg{width:30px;height:30px}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:0 28px;margin-bottom:12px}
+.dots i{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 2px}
+
+/* D-pad */
+.padwrap{display:grid;grid-template-columns:66px 1fr 66px;align-items:start;gap:6px}
+.side{display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:0}
+.side .btn{min-height:58px}
+.pad{position:relative;aspect-ratio:1;width:100%;margin:0 auto}
+.pad button{position:absolute;background:linear-gradient(180deg,var(--purple-1),var(--purple-2));display:grid;place-items:center}
+.pad .v{left:33%;width:34%;height:100%;top:0;border-radius:28px}
+.pad .h{top:33%;height:34%;width:100%;left:0;border-radius:28px}
+.pad .zone{background:transparent!important;z-index:2}
+.pad .z-up{left:33%;width:34%;top:0;height:33%}
+.pad .z-down{left:33%;width:34%;bottom:0;height:33%}
+.pad .z-left{top:33%;height:34%;left:0;width:33%}
+.pad .z-right{top:33%;height:34%;right:0;width:33%}
+.pad .zone svg{width:34px;height:34px}
+.pad .okb{left:50%;top:50%;width:32%;height:32%;transform:translate(-50%,-50%);border-radius:50%;border:4px solid #2a0866;z-index:3;font-size:22px;font-weight:700}
+.pad .okb:active{transform:translate(-50%,-50%) scale(.94)}
+
+/* Bottom block */
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:14px}
+.tall{grid-row:span 2;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;padding:0;background:var(--surface);border-radius:var(--radius);overflow:hidden}
+.tall button{flex:1;background:transparent;display:grid;place-items:center;font-size:30px}
+.tall span{text-align:center;font-weight:600}
+.media{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+.media .btn{min-height:50px;border-radius:18px}
+.media .btn svg{width:26px;height:26px}
+
+/* Tab bar */
+nav{display:flex;justify-content:space-around;background:#1b1b1f;border-top:1px solid #2a2a30;padding:8px 8px max(8px,env(safe-area-inset-bottom))}
+nav button{background:transparent;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 12px;border-radius:18px;color:var(--muted);font-size:13px;flex:1}
+nav button svg{width:26px;height:26px}
+nav button.active{background:var(--surface-2);color:var(--text)}
+
+/* Lists */
+h2{font-size:24px;margin:6px 0 14px}
+h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:22px 0 10px}
+.hero{display:flex;align-items:center;gap:14px;width:100%;padding:16px;border-radius:var(--radius);background:linear-gradient(135deg,#ff0033,#8b0019);text-align:left;margin-bottom:6px}
+.hero .ic{width:52px;height:52px;border-radius:14px;background:#fff2;display:grid;place-items:center;font-size:26px;font-weight:800}
+.hero b{font-size:19px;display:block}.hero small{opacity:.85}
+.apps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.app{background:var(--surface);border-radius:18px;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:8px;min-height:108px}
+.app .ic{width:50px;height:50px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:22px;color:#fff}
+.app span{font-size:13px;text-align:center;line-height:1.2;word-break:break-word}
+.chan{display:flex;align-items:center;gap:14px;width:100%;background:var(--surface);border-radius:18px;padding:12px 14px;margin-bottom:10px;text-align:left}
+.chan .av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:800;flex:none}
+.chan b{display:block;font-size:17px}.chan small{color:var(--muted)}
+.chan .go{margin-left:auto;font-size:13px;padding:6px 10px;border-radius:10px;background:#0003;color:var(--muted)}
+.yt .av{background:#ff0033}.kick .av{background:#53fc18;color:#000}
+.field{margin-bottom:12px}.field label{display:block;color:var(--muted);font-size:14px;margin-bottom:6px}
+.primary{background:var(--purple-1);border-radius:14px;padding:14px;font-weight:700;width:100%}
+.secondary{background:var(--surface-2);border-radius:14px;padding:12px;font-weight:600}
+.help{color:var(--muted);font-size:14px;line-height:1.5}
+.help ol{padding-left:20px}
+.empty{color:var(--muted);text-align:center;padding:24px 8px}
+
+/* Sheets */
+.sheet-bg{position:fixed;inset:0;background:#0008;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:#1d1d22;border-radius:26px 26px 0 0;padding:14px 16px max(18px,env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.9,.3,1);z-index:11;max-width:480px;margin:0 auto}
+.sheet.open{transform:none}.sheet-bg.open{opacity:1;pointer-events:auto}
+.grab{width:42px;height:5px;border-radius:3px;background:#444;margin:0 auto 12px}
+.kb-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.kb-actions button{min-height:50px;font-size:15px}
+.numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.colors{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.colors button{min-height:64px;border-radius:18px}
+
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%) translateY(20px);background:#000e;padding:12px 18px;border-radius:14px;opacity:0;transition:.2s;z-index:20;max-width:90%;text-align:center;font-size:15px;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%)}
+@media (max-width:370px){.row3{padding:0 8px}.padwrap{grid-template-columns:56px 1fr 56px}.round{width:54px;height:54px}}
+</style>
+</head>
+<body>
+<main>
+  <!-- ============ CONTROL ============ -->
+  <section class="view active" id="v-remote">
+    <div class="top">
+      <button class="round" data-key="power" aria-label="Encender/Apagar"><svg viewBox="0 0 24 24" fill="none" stroke="#ef5350" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+      <div class="title"><b id="tvName">Chromecast</b><small><span class="dot" id="dot"></span><span id="statusTxt">Sin conexión</span></small></div>
+      <button class="round" id="btnTizen" aria-label="Abrir TizenTube"><svg viewBox="0 0 24 24" fill="#ff0033"><path d="M21.6 7.2a2.6 2.6 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.6 2.6 0 0 0 2.4 7.2 27 27 0 0 0 2 12a27 27 0 0 0 .4 4.8 2.6 2.6 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.6 2.6 0 0 0 1.8-1.8A27 27 0 0 0 22 12a27 27 0 0 0-.4-4.8Z"/><path fill="#fff" d="m10 15 5.2-3L10 9z"/></svg></button>
+    </div>
+
+    <div class="row3">
+      <button class="btn" data-sheet="kb" aria-label="Teclado"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="5" width="20" height="14" rx="2.5"/><g fill="#26262b"><rect x="5" y="8" width="2" height="2"/><rect x="8.5" y="8" width="2" height="2"/><rect x="12" y="8" width="2" height="2"/><rect x="15.5" y="8" width="2" height="2"/><rect x="5" y="11.5" width="2" height="2"/><rect x="8.5" y="11.5" width="2" height="2"/><rect x="12" y="11.5" width="2" height="2"/><rect x="15.5" y="11.5" width="2" height="2"/><rect x="7" y="15" width="10" height="1.8"/></g></svg></button>
+      <button class="btn" data-sheet="num" style="font-size:22px;letter-spacing:1px">123</button>
+      <button class="btn dots" data-sheet="col" aria-label="Botones de color"><span><i style="background:#ea4335"></i><i style="background:#34a853"></i><i style="background:#fbbc05"></i><i style="background:#4285f4"></i></span></button>
+    </div>
+
+    <div class="padwrap">
+      <div class="side">
+        <button class="btn dark" data-key="home" aria-label="Inicio"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 2 12h3v8h5v-5h4v5h5v-8h3z"/></svg></button>
+        <button class="btn dark" data-key="back" aria-label="Atrás"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M20 12H5M11 6l-6 6 6 6"/></svg></button>
+      </div>
+      <div class="pad">
+        <button class="v" tabindex="-1" aria-hidden="true"></button>
+        <button class="h" tabindex="-1" aria-hidden="true"></button>
+        <button class="zone z-up" data-key="up" data-repeat aria-label="Arriba"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg></button>
+        <button class="zone z-down" data-key="down" data-repeat aria-label="Abajo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button class="zone z-left" data-key="left" data-repeat aria-label="Izquierda"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg></button>
+        <button class="zone z-right" data-key="right" data-repeat aria-label="Derecha"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button class="okb" data-key="ok" aria-label="OK">OK</button>
+      </div>
+      <div class="side">
+        <button class="btn dark" data-key="input" aria-label="Entrada"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 12h10m-3-3 3 3-3 3"/></svg></button>
+        <button class="btn dark" id="btnClose" aria-label="Cerrar app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+
+    <div class="grid4">
+      <div class="tall"><button data-key="volup" data-repeat aria-label="Subir volumen">+</button><span>VOL</span><button data-key="voldown" data-repeat aria-label="Bajar volumen">−</button></div>
+      <button class="btn" data-key="mute" aria-label="Silenciar"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m16 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      <button class="btn" id="btnSettings" aria-label="Ajustes de la TV"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
+      <div class="tall"><button data-key="chup" aria-label="Canal arriba"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m6 15 6-6 6 6"/></svg></button><span>CH</span><button data-key="chdown" aria-label="Canal abajo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button></div>
+      <button class="btn" data-key="list">LIST</button>
+      <button class="btn" data-key="guide">GUIDE</button>
+    </div>
+    <div class="media">
+      <button class="btn" data-key="rew" aria-label="Retroceder"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 6v12l-8.5-6zM21 6v12l-8.5-6z"/></svg></button>
+      <button class="btn" data-key="play" aria-label="Reproducir"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z"/></svg></button>
+      <button class="btn" data-key="pause" aria-label="Pausa"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+      <button class="btn" data-key="ff" aria-label="Adelantar"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 6v12l8.5-6zM3 6v12l8.5-6z"/></svg></button>
+    </div>
+  </section>
+
+  <!-- ============ APPS ============ -->
+  <section class="view" id="v-apps">
+    <h2>Apps</h2>
+    <button class="hero" id="heroTizen"><span class="ic">▶</span><span><b>TizenTube</b><small>Abrir directo</small></span></button>
+    <h3>Instaladas en la TV</h3>
+    <div class="apps" id="appList"><div class="empty">Conectá la TV para ver tus apps.</div></div>
+    <p style="text-align:center;margin-top:16px"><button class="secondary" id="reloadApps">Actualizar lista</button></p>
+  </section>
+
+  <!-- ============ CANALES ============ -->
+  <section class="view" id="v-channels">
+    <h2>Canales</h2>
+    <h3>YouTube · buscar en TizenTube</h3>
+    <div id="ytList"></div>
+    <h3>Kick · en vivo directo</h3>
+    <div id="kickList"></div>
+    <h3>Buscar otra cosa en TizenTube</h3>
+    <div style="display:flex;gap:8px"><input id="freeSearch" placeholder="Ej: resumen Boca" enterkeyhint="search"><button class="primary" style="width:auto;padding:0 18px" id="freeSearchBtn">Buscar</button></div>
+  </section>
+
+  <!-- ============ AJUSTES ============ -->
+  <section class="view" id="v-settings">
+    <h2>Ajustes</h2>
+    <div class="field" id="urlBox" style="display:none"><label>Dirección para abrir en el celular</label><div id="urls" style="font-size:18px;font-weight:700;user-select:text;-webkit-user-select:text"></div></div>
+    <div class="field"><label>IP de la TV (127.0.0.1 si el control corre dentro de la TV)</label><input id="ip" placeholder="192.168.1.50" inputmode="decimal"></div>
+    <button class="primary" id="connectBtn">Conectar</button>
+    <p class="help" id="connectMsg"></p>
+
+    <h3>Vincular la TV (una sola vez)</h3>
+    <p class="help">En la TV: <b>Opciones para desarrolladores → Depuración inalámbrica → Vincular dispositivo con código</b>. Dejá esa pantalla abierta y poné acá lo que muestra.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div class="field"><label>Puerto (el número después de ":")</label><input id="pairPort" inputmode="numeric" placeholder="41234"></div>
+      <div class="field"><label>Código</label><input id="pairCode" inputmode="numeric" maxlength="6" placeholder="123456"></div>
+    </div>
+    <button class="primary" id="pairBtn">Vincular</button>
+    <p class="help" id="pairMsg"></p>
+
+    <h3>TizenTube</h3>
+    <div class="field"><label>Paquete (vacío = detectar solo)</label><input id="ttPkg" placeholder="se detecta automáticamente"></div>
+    <div class="field"><label>Cómo buscar canales</label>
+      <select id="searchMode"><option value="intent">Link de búsqueda (rápido)</option><option value="macro">Abrir app y escribir (más compatible)</option></select></div>
+    <button class="secondary" id="saveCfg" style="width:100%">Guardar</button>
+
+    <h3>Canales</h3>
+    <div class="field"><label>YouTube (uno por línea: Nombre | búsqueda)</label><textarea id="ytCfg" rows="4"></textarea></div>
+    <div class="field"><label>Kick (uno por línea: Nombre | usuario de kick)</label><textarea id="kickCfg" rows="3"></textarea></div>
+    <button class="secondary" id="saveChans" style="width:100%">Guardar canales</button>
+
+    <h3>Ayuda</h3>
+    <div class="help"><ul>
+      <li>Si dice <b>Desconectado</b>: tocá <b>Conectar</b> y en la TV aceptá <b>"Permitir siempre"</b>.</li>
+      <li>Para tenerlo como app: en Safari tocá <b>Compartir → Agregar a inicio</b>.</li>
+      <li>El control arranca solo cuando se prende la TV (Termux:Boot).</li>
+    </ul></div>
+  </section>
+</main>
+
+<nav>
+  <button class="active" data-view="remote"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="2" width="10" height="20" rx="3"/><g fill="#1b1b1f"><circle cx="10" cy="6" r="1"/><circle cx="14" cy="6" r="1"/><circle cx="10" cy="9.5" r="1"/><circle cx="14" cy="9.5" r="1"/><rect x="9.2" y="13" width="1.6" height="5"/><rect x="13.2" y="13" width="1.6" height="5"/></g></svg>Control</button>
+  <button data-view="apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>Apps</button>
+  <button data-view="channels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><path d="m8 2 4 4 4-4"/><path d="m10 10 5 2.5-5 2.5z" fill="currentColor"/></svg>Canales</button>
+  <button data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5z"/></svg>Ajustes</button>
+</nav>
+
+<!-- Sheets -->
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet-kb">
+  <div class="grab"></div>
+  <textarea id="kbText" rows="2" placeholder="Escribí acá y se manda a la TV" enterkeyhint="send"></textarea>
+  <div class="kb-actions">
+    <button class="btn" id="kbSend">Enviar</button>
+    <button class="btn" id="kbSearch" style="background:var(--purple-1)">Enviar ↵</button>
+    <button class="btn" data-key="del" data-repeat aria-label="Borrar">⌫</button>
+    <button class="btn" id="kbClear">Borrar todo</button>
+  </div>
+  <label class="help" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="kbLive" style="width:auto"> Escribir en vivo (cada letra al instante)</label>
+</div>
+<div class="sheet" id="sheet-num">
+  <div class="grab"></div>
+  <div class="numpad">
+    <button class="btn" data-key="n1">1</button><button class="btn" data-key="n2">2</button><button class="btn" data-key="n3">3</button>
+    <button class="btn" data-key="n4">4</button><button class="btn" data-key="n5">5</button><button class="btn" data-key="n6">6</button>
+    <button class="btn" data-key="n7">7</button><button class="btn" data-key="n8">8</button><button class="btn" data-key="n9">9</button>
+    <button class="btn" data-key="del">⌫</button><button class="btn" data-key="n0">0</button><button class="btn" data-key="enter">↵</button>
+  </div>
+</div>
+<div class="sheet" id="sheet-col">
+  <div class="grab"></div>
+  <div class="colors">
+    <button data-key="red" style="background:#ea4335" aria-label="Rojo"></button>
+    <button data-key="green" style="background:#34a853" aria-label="Verde"></button>
+    <button data-key="yellow" style="background:#fbbc05" aria-label="Amarillo"></button>
+    <button data-key="blue" style="background:#4285f4" aria-label="Azul"></button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); }
+const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch {} };
+
+async function api(path, data) {
+  try {
+    const r = await fetch('/api/' + path, data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const j = await r.json();
+    if (j.error) toast(j.error);
+    return j;
+  } catch { toast('No llego al servidor de la PC'); return {}; }
+}
+const key = (k) => api('key', { key: k });
+
+// ---------- Teclas (con repetición al mantener) ----------
+$$('[data-key]').forEach((b) => {
+  let t1, t2;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); };
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); buzz(); key(b.dataset.key);
+    if (b.hasAttribute('data-repeat')) t1 = setTimeout(() => { t2 = setInterval(() => key(b.dataset.key), 130); }, 400);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+});
+
+// ---------- Navegación ----------
+$$('nav button').forEach((b) => b.addEventListener('click', () => {
+  $$('nav button').forEach((x) => x.classList.toggle('active', x === b));
+  $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'v-' + b.dataset.view));
+  if (b.dataset.view === 'apps' && !appsLoaded) loadApps();
+}));
+
+// ---------- Sheets ----------
+function openSheet(id) { closeSheets(); $('#sheet-' + id).classList.add('open'); $('#sheetBg').classList.add('open'); if (id === 'kb') setTimeout(() => $('#kbText').focus(), 250); }
+function closeSheets() { $$('.sheet').forEach((s) => s.classList.remove('open')); $('#sheetBg').classList.remove('open'); }
+$$('[data-sheet]').forEach((b) => b.addEventListener('click', () => { buzz(); openSheet(b.dataset.sheet); }));
+$('#sheetBg').addEventListener('click', closeSheets);
+
+// ---------- Teclado ----------
+const kb = $('#kbText');
+async function sendText(enter) {
+  const text = kb.value;
+  if (!text && !enter) return;
+  await api('text', { text: $('#kbLive').checked ? '' : text, enter });
+  kb.value = ''; lastLive = ''; toast(enter ? 'Enviado + Enter' : 'Texto enviado');
+}
+$('#kbSend').addEventListener('click', () => sendText(false));
+$('#kbSearch').addEventListener('click', () => sendText(true));
+$('#kbClear').addEventListener('click', () => { api('clear', {}); kb.value = ''; lastLive = ''; });
+kb.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendText(true); } });
+let lastLive = '';
+kb.addEventListener('input', () => {
+  if (!$('#kbLive').checked) return;
+  const v = kb.value;
+  if (v.startsWith(lastLive)) { const add = v.slice(lastLive.length); if (add) api('text', { text: add }); }
+  else { for (let i = 0; i < lastLive.length - v.length; i++) key('del'); }
+  lastLive = v;
+});
+
+// ---------- Botones especiales ----------
+const openTizen = async () => { buzz(); const r = await api('tizentube', {}); if (r.ok) toast('Abriendo TizenTube'); };
+$('#btnTizen').addEventListener('click', openTizen);
+$('#heroTizen').addEventListener('click', openTizen);
+$('#btnSettings').addEventListener('click', () => { buzz(); api('settings', {}); });
+$('#btnClose').addEventListener('click', async () => { buzz(); const r = await api('close', {}); if (r.closed) toast('Cerrada: ' + appName(r.closed)); });
+
+// ---------- Apps ----------
+const KNOWN = {
+  'com.netflix.ninja': ['Netflix', '#e50914', 'N'],
+  'com.disney.disneyplus': ['Disney+', '#0b2a7a', 'D+'],
+  'com.amazon.amazonvideo.livingroom': ['Prime Video', '#00a8e1', 'P'],
+  'com.hbo.hbonow': ['Max', '#0026ff', 'M'], 'com.wbd.stream': ['Max', '#0026ff', 'M'],
+  'com.spotify.tv.android': ['Spotify', '#1db954', 'S'],
+  'com.google.android.youtube.tv': ['YouTube', '#ff0033', '▶'],
+  'com.google.android.youtube.tvmusic': ['YT Music', '#ff0033', '♪'],
+  'com.google.android.youtube.tvkids': ['YT Kids', '#ff0033', 'K'],
+  'com.google.android.videos': ['Google TV', '#4285f4', 'G'],
+  'com.google.android.apps.youtube.unplugged': ['YouTube TV', '#ff0033', '▶'],
+  'com.plexapp.android': ['Plex', '#e5a00d', 'P'],
+  'org.xbmc.kodi': ['Kodi', '#17b2e7', 'K'],
+  'com.teamsmart.videomanager.tv': ['SmartTube', '#c62828', 'S'],
+  'com.liskovsoft.smarttubetv': ['SmartTube', '#c62828', 'S'],
+  'com.liskovsoft.smarttubetv.beta': ['SmartTube Beta', '#c62828', 'S'],
+  'tv.twitch.android.app': ['Twitch', '#9146ff', 'T'], 'tv.twitch.android.viewer': ['Twitch', '#9146ff', 'T'],
+  'com.kick.mobile': ['Kick', '#53fc18', 'K'],
+  'com.android.vending': ['Play Store', '#01875f', '▷'],
+  'com.android.tv.settings': ['Ajustes', '#5f6368', '⚙'],
+  'com.google.android.tvrecommendations': ['Recomendaciones', '#5f6368', 'R'],
+  'com.star.plus': ['Star+', '#c7316b', 'S'],
+  'com.paramount.paramountplus': ['Paramount+', '#0064ff', 'P'],
+  'com.crunchyroll.crunchyroid': ['Crunchyroll', '#f47521', 'C'],
+  'com.apple.atve.androidtv.appletv': ['Apple TV', '#111', ''],
+  'com.mercadolibre.android.mplay': ['Mercado Play', '#ffe600', 'M'],
+  'com.dts.freefiremax': ['Free Fire', '#f5a623', 'F'],
+  'com.flow.android.tv': ['Flow', '#00c4b3', 'F'],
+  'com.telered.tvplay': ['TV', '#555', 'T'],
+  'ar.com.telefe.tv': ['Telefe', '#0057b8', 'T'],
+  'com.amazon.firetv.youtube': ['YouTube', '#ff0033', '▶'],
+  'com.stremio.one': ['Stremio', '#7b5bf5', 'S'],
+  'com.vlc.android': ['VLC', '#ff8800', '▲'], 'org.videolan.vlc': ['VLC', '#ff8800', '▲'],
+  'com.chrome.beta': ['Chrome', '#4285f4', 'C'],
+};
+let appsLoaded = false, tizenPkg = null;
+function appName(pkg) {
+  if (tizenPkg && pkg === tizenPkg) return 'TizenTube';
+  if (KNOWN[pkg]) return KNOWN[pkg][0];
+  const parts = pkg.split('.').filter((p) => !['com', 'tv', 'android', 'app', 'apps', 'org', 'net', 'google', 'mobile', 'androidtv', 'atv', 'ar'].includes(p));
+  const n = (parts[parts.length - 1] || pkg).replace(/[_-]/g, ' ');
+  return n.charAt(0).toUpperCase() + n.slice(1);
+}
+function appColor(pkg) { let h = 0; for (const c of pkg) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 55% 42%)`; }
+async function loadApps() {
+  const list = $('#appList'); list.innerHTML = '<div class="empty">Cargando apps…</div>';
+  const r = await api('apps');
+  if (!r.apps) { list.innerHTML = '<div class="empty">No pude leer las apps. ¿Está conectada la TV?</div>'; return; }
+  tizenPkg = r.tizentube; appsLoaded = true;
+  const apps = r.apps.map((p) => ({ p, n: appName(p) })).sort((a, b) => (b.p === tizenPkg) - (a.p === tizenPkg) || a.n.localeCompare(b.n));
+  list.innerHTML = '';
+  for (const { p, n } of apps) {
+    const k = KNOWN[p]; const isTT = p === tizenPkg;
+    const b = document.createElement('button'); b.className = 'app';
+    b.innerHTML = `<span class="ic" style="background:${isTT ? '#ff0033' : k ? k[1] : appColor(p)}">${isTT ? '▶' : k ? k[2] : n[0]}</span><span></span>`;
+    b.lastChild.textContent = n; b.title = p;
+    b.addEventListener('click', () => { buzz(); api('launch', { pkg: p }); toast('Abriendo ' + n); });
+    list.appendChild(b);
+  }
+}
+$('#reloadApps').addEventListener('click', loadApps);
+
+// ---------- Canales ----------
+let cfg = {};
+function initials(n) { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase(); }
+function renderChannels() {
+  const yt = $('#ytList'), kk = $('#kickList'); yt.innerHTML = ''; kk.innerHTML = '';
+  for (const c of cfg.youtubeChannels || []) {
+    const b = document.createElement('button'); b.className = 'chan yt';
+    b.innerHTML = `<span class="av"></span><span><b></b><small></small></span><span class="go">Buscar</span>`;
+    b.querySelector('.av').textContent = initials(c.name); b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'TizenTube: "' + c.query + '"';
+    b.addEventListener('click', () => search(c.query));
+    yt.appendChild(b);
+  }
+  for (const c of cfg.kickChannels || []) {
+    const b = document.createElement('button'); b.className = 'chan kick';
+    b.innerHTML = `<span class="av"></span><span><b></b><small></small></span><span class="go">En vivo</span>`;
+    b.querySelector('.av').textContent = initials(c.name); b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'kick.com/' + c.slug;
+    b.addEventListener('click', async () => { buzz(); const r = await api('kick', { slug: c.slug }); if (r.ok) toast(r.mode === 'busy' ? 'Ya estoy abriendo Kick, esperá…' : 'Abriendo Kick: ' + c.name + ' (≈20 s)'); });
+    kk.appendChild(b);
+  }
+  $('#ytCfg').value = (cfg.youtubeChannels || []).map((c) => `${c.name} | ${c.query}`).join('\n');
+  $('#kickCfg').value = (cfg.kickChannels || []).map((c) => `${c.name} | ${c.slug}`).join('\n');
+}
+async function search(q) { if (!q) return; buzz(); toast('Buscando "' + q + '" en TizenTube…'); const r = await api('search', { query: q }); if (r.mode) toast('Listo (' + (r.mode === 'intent' ? 'link' : 'escribiendo') + ')'); }
+$('#freeSearchBtn').addEventListener('click', () => search($('#freeSearch').value.trim()));
+$('#freeSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(e.target.value.trim()); });
+
+// ---------- Ajustes ----------
+function setStatus(on, ip) {
+  $('#dot').classList.toggle('on', on);
+  $('#statusTxt').textContent = on ? 'Conectado · ' + ip : (ip ? 'Desconectado · ' + ip : 'Configurá la TV en Ajustes');
+}
+async function refresh() {
+  const s = await api('status');
+  if (!s.config) return;
+  cfg = s.config; setStatus(s.connected, s.tvIp);
+  if (s.onTv) $('#tvName').textContent = 'Chromecast';
+  if (s.urls && s.urls.length) { $('#urlBox').style.display = ''; $('#urls').textContent = s.urls.join('  ·  '); }
+  $('#ip').value = s.tvIp || ''; $('#ttPkg').value = cfg.tizentubePackage || ''; $('#searchMode').value = cfg.searchMode || 'intent';
+  renderChannels();
+}
+$('#connectBtn').addEventListener('click', async () => {
+  $('#connectMsg').textContent = 'Conectando… si es la primera vez, aceptá el aviso en la TV.';
+  const r = await api('connect', { ip: $('#ip').value });
+  $('#connectMsg').textContent = r.connected ? '✅ Conectado' : '❌ ' + (r.message || 'No se pudo conectar') + ' — si apareció el aviso en la TV, aceptalo y tocá Conectar otra vez.';
+  appsLoaded = false; refresh();
+});
+$('#pairBtn').addEventListener('click', async () => {
+  $('#pairMsg').textContent = 'Vinculando…';
+  const r = await api('pair', { port: $('#pairPort').value, code: $('#pairCode').value });
+  $('#pairMsg').textContent = r.paired ? (r.connected ? '✅ Vinculada y conectada' : '✅ Vinculada. Tocá Conectar.') : '❌ ' + (r.message || r.error || 'No se pudo vincular');
+  appsLoaded = false; refresh();
+});
+$('#saveCfg').addEventListener('click', async () => { await api('config', { tizentubePackage: $('#ttPkg').value.trim(), searchMode: $('#searchMode').value }); toast('Guardado'); refresh(); });
+const parse = (txt, k) => txt.split('\n').map((l) => l.split('|').map((s) => s.trim())).filter((p) => p[0]).map(([name, v]) => ({ name, [k]: v || name }));
+$('#saveChans').addEventListener('click', async () => {
+  await api('config', { youtubeChannels: parse($('#ytCfg').value, 'query'), kickChannels: parse($('#kickCfg').value, 'slug').map((c) => ({ ...c, slug: c.slug.replace(/^.*kick\.com\//, '') })) });
+  toast('Canales guardados'); refresh();
+});
+
+refresh();
+setInterval(async () => { const s = await api('status'); if (s.config) setStatus(s.connected, s.tvIp); }, 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "Control TV",
+  "short_name": "Control TV",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111114",
+  "theme_color": "#111114"
+}

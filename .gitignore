@@ -1,0 +1,12 @@
+# Configuración local (IP de tu TV, canales que cambiaste)
+config.json
+log.txt
+
+# APKs descargados por PREPARAR-TV.ps1
+descargas/
+
+# ADB local / llaves
+platform-tools/
+adbkey
+adbkey.pub
+*.apk
