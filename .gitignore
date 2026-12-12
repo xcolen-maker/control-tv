@@ -10,3 +10,6 @@ platform-tools/
 adbkey
 adbkey.pub
 *.apk
+
+# Configuración local del editor
+.claude/

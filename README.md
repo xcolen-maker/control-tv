@@ -10,6 +10,14 @@ Control remoto que se usa desde el navegador del celular (iPhone o Android) para
 
 > Una página web sola no puede hablarle a la TV. El control trae un servidor chico (Node.js) que se comunica con la TV por **ADB**. Puede correr **dentro de la propia TV** (con Termux) o en una PC de la misma red.
 
+## Abrirlo desde la página web
+
+👉 **https://xcolen-maker.github.io/control-tv/**
+
+La primera vez te pide la IP de tu TV y la guarda **solo en tu celular** (no se manda a ningún lado). Después, cada vez que abrís la página te lleva directo al control de tu TV. En Safari: **Compartir → Agregar a inicio** para tenerlo como app.
+
+La página es solo la entrada: los navegadores no dejan que una página `https://` le mande órdenes a un aparato de tu casa, así que el control en sí corre en tu TV (o en tu PC) y la página te lleva hasta ahí. Tenés que estar en la misma WiFi que la TV.
+
 ## Requisitos
 
 - Chromecast con Google TV con **Opciones para desarrolladores** activadas

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111114">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Control TV">
+<title>Control TV</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#111114;--surface:#1d1d22;--surface-2:#26262b;--text:#f4f4f6;--muted:#9a9aa3;--p1:#7224d6;--p2:#4e0f9e;--ok:#3ecf8e;--err:#ef5350}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;align-items:center;justify-content:center;min-height:100vh;min-height:100dvh;padding:24px 16px max(24px,env(safe-area-inset-bottom))}
+.card{width:100%;max-width:400px;text-align:center}
+.logo{width:88px;height:88px;margin:0 auto 18px;border-radius:26px;background:linear-gradient(160deg,var(--p1),var(--p2));display:grid;place-items:center;box-shadow:0 12px 40px #7224d655}
+.logo svg{width:46px;height:46px}
+h1{font-size:28px;margin:0 0 6px}
+p{color:var(--muted);line-height:1.5;margin:0 0 22px;font-size:15px}
+label{display:block;text-align:left;color:var(--muted);font-size:14px;margin:0 0 6px 4px}
+input{width:100%;font:inherit;font-size:20px;color:var(--text);background:var(--surface);border:1px solid #34343c;border-radius:16px;padding:16px;text-align:center;letter-spacing:.5px}
+input:focus{outline:2px solid var(--p1);border-color:transparent}
+button,.btn{display:block;width:100%;font:inherit;font-weight:700;font-size:18px;color:#fff;border:0;border-radius:16px;padding:16px;margin-top:12px;cursor:pointer;text-decoration:none;background:linear-gradient(180deg,var(--p1),var(--p2))}
+button:active,.btn:active{transform:scale(.98)}
+.ghost{background:var(--surface-2);font-weight:600;font-size:16px}
+.err{color:var(--err);font-size:14px;min-height:20px;margin-top:10px}
+.hint{font-size:13px;color:var(--muted);margin-top:22px;line-height:1.5}
+.hint b{color:var(--text)}
+.spinner{width:34px;height:34px;border-radius:50%;border:3px solid #ffffff22;border-top-color:var(--p1);margin:8px auto 18px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation-duration:3s}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="logo"><svg viewBox="0 0 24 24" fill="#fff"><rect x="7" y="2" width="10" height="20" rx="3"/><g fill="#5a16b8"><circle cx="12" cy="7" r="2.2"/><circle cx="10" cy="12.5" r="1"/><circle cx="14" cy="12.5" r="1"/><circle cx="10" cy="16" r="1"/><circle cx="14" cy="16" r="1"/></g></svg></div>
+  <h1>Control TV</h1>
+
+  <!-- Abriendo -->
+  <section id="go" hidden>
+    <div class="spinner" role="status" aria-label="Abriendo"></div>
+    <p>Abriendo el control de tu TV<br><b id="goIp" style="color:var(--text)"></b></p>
+    <a class="btn" id="goNow" href="#">Abrir ahora</a>
+    <button class="ghost" id="change">Cambiar IP de la TV</button>
+  </section>
+
+  <!-- Configurar -->
+  <section id="setup" hidden>
+    <p>Poné la IP de tu Chromecast. Se guarda solo en este celular.</p>
+    <form id="form" novalidate>
+      <label for="ip">IP de la TV</label>
+      <input id="ip" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50" required>
+      <div class="err" id="err" aria-live="polite"></div>
+      <button type="submit">Guardar y abrir</button>
+    </form>
+    <div class="hint">
+      La IP está en la TV en <b>Ajustes → Red e Internet → tu WiFi</b>.<br>
+      El control tiene que estar instalado en la TV (ver el README del proyecto).<br>
+      Tip: en Safari tocá <b>Compartir → Agregar a inicio</b>.
+    </div>
+  </section>
+</main>
+
+<script>
+const KEY = 'controlTv.ip';
+const PORT = 3000;
+const $ = (id) => document.getElementById(id);
+const read = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+const save = (v) => { try { localStorage.setItem(KEY, v); } catch {} };
+
+function normalize(raw) {
+  let v = String(raw || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  const m = v.match(/^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?$/);
+  if (!m) return null;
+  if (m[1].split('.').some((n) => +n > 255)) return null;
+  return m[2] ? `${m[1]}:${m[2]}` : m[1];
+}
+const urlFor = (ip) => `http://${ip.includes(':') ? ip : ip + ':' + PORT}/`;
+
+let timer;
+function showGo(ip) {
+  $('setup').hidden = true; $('go').hidden = false;
+  $('goIp').textContent = ip;
+  $('goNow').href = urlFor(ip);
+  timer = setTimeout(() => location.replace(urlFor(ip)), 900);
+}
+function showSetup(prefill) {
+  clearTimeout(timer);
+  $('go').hidden = true; $('setup').hidden = false;
+  $('ip').value = prefill || '';
+  setTimeout(() => $('ip').focus(), 50);
+}
+
+$('change').addEventListener('click', () => showSetup(read()));
+$('form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ip = normalize($('ip').value);
+  if (!ip) { $('err').textContent = 'Escribí una IP válida, por ejemplo 192.168.1.50'; return; }
+  $('err').textContent = '';
+  save(ip);
+  location.href = urlFor(ip);
+});
+
+const params = new URLSearchParams(location.search);
+const saved = read();
+if (saved && !params.has('cambiar')) showGo(saved); else showSetup(saved);
+</script>
+</body>
+</html>
