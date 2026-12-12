@@ -6,7 +6,7 @@ SRC=/sdcard/Download/tv-remote
 mkdir -p ~/tv-remote
 cd ~/tv-remote
 while true; do
-  [ -f "$SRC/server.js" ] && cp "$SRC/server.js" ~/tv-remote/ 2>/dev/null
+  cp "$SRC"/*.js ~/tv-remote/ 2>/dev/null
   [ -d "$SRC/public" ] && cp -r "$SRC/public" ~/tv-remote/ 2>/dev/null
   node server.js >> ~/tv-remote/log.txt 2>&1
   sleep 3

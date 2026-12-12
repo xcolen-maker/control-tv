@@ -60,7 +60,7 @@ $sh = Join-Path $here 'instalar-tv.sh'
 [IO.File]::WriteAllText($sh, ((Get-Content $sh -Raw) -replace "`r`n", "`n"))   # fin de línea Unix
 A shell 'rm -rf /sdcard/Download/tv-remote; mkdir -p /sdcard/Download/tv-remote' | Out-Null
 [IO.File]::WriteAllText("$here\boot.sh", ((Get-Content "$here\boot.sh" -Raw) -replace "`r`n", "`n"))
-A push "$here\server.js" "$here\instalar-tv.sh" "$here\boot.sh" /sdcard/Download/tv-remote/ | Out-Host
+A push "$here\server.js" "$here\apkinfo.js" "$here\instalar-tv.sh" "$here\boot.sh" /sdcard/Download/tv-remote/ | Out-Host
 A push "$here\public" /sdcard/Download/tv-remote/ | Out-Host
 # Permiso de almacenamiento para que Termux lea esos archivos
 A shell 'pm grant com.termux android.permission.READ_EXTERNAL_STORAGE; pm grant com.termux android.permission.WRITE_EXTERNAL_STORAGE; appops set com.termux MANAGE_EXTERNAL_STORAGE allow' 2>$null | Out-Null

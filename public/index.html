@@ -81,10 +81,25 @@ h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
 .app{background:var(--surface);border-radius:18px;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:8px;min-height:108px}
 .app .ic{width:50px;height:50px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:22px;color:#fff}
 .app span{font-size:13px;text-align:center;line-height:1.2;word-break:break-word}
+.app .ic.real{width:64px;height:64px;border-radius:16px;overflow:hidden;box-shadow:0 2px 10px #0006}
+.app .ic.real img{width:100%;height:100%;object-fit:cover;display:block}
+.app .ic.banner{width:100%;height:auto;aspect-ratio:16/9;border-radius:12px}
+.app .ic.banner img{object-fit:contain}
+.app.loading .ic{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.app.loading .ic{animation:none;opacity:.6}}
 .chan{display:flex;align-items:center;gap:14px;width:100%;background:var(--surface);border-radius:18px;padding:12px 14px;margin-bottom:10px;text-align:left}
 .chan .av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:800;flex:none}
 .chan b{display:block;font-size:17px}.chan small{color:var(--muted)}
-.chan .go{margin-left:auto;font-size:13px;padding:6px 10px;border-radius:10px;background:#0003;color:var(--muted)}
+.chan .info{min-width:0;flex:1}
+.chan .info small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chan .live{margin-left:auto;flex:none;font-size:12px;font-weight:800;letter-spacing:.06em;padding:6px 10px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;min-width:84px;justify-content:center}
+.chan .live.on{background:#0f3d24;color:#3ee07f}
+.chan .live.on::before{content:'';width:8px;height:8px;border-radius:50%;background:#3ee07f;box-shadow:0 0 0 0 #3ee07f99;animation:livepulse 1.6s ease-out infinite}
+.chan .live.off{background:#2c2c32;color:#8b8b94}
+.chan .live.unk,.chan .live.checking{background:#2c2c32;color:#6c6c74}
+@keyframes livepulse{to{box-shadow:0 0 0 7px #3ee07f00}}
+@media (prefers-reduced-motion:reduce){.chan .live.on::before{animation:none}}
 .yt .av{background:#ff0033}.kick .av{background:#53fc18;color:#000}
 .chan .av{position:relative;overflow:visible;width:52px;height:52px}
 .chan .av img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
@@ -214,6 +229,12 @@ h3{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.06
     <div class="field"><label>Kick (uno por línea: Nombre | usuario de kick)</label><textarea id="kickCfg" rows="3"></textarea></div>
     <button class="secondary" id="saveChans" style="width:100%">Guardar canales</button>
 
+    <h3>Kick en vivo (API oficial)</h3>
+    <p class="help">Para que ONLINE/OFFLINE de Kick funcione siempre: entrá a <b>kick.com → Ajustes → Desarrollador</b>, creá una app y copiá el <b>Client ID</b> y el <b>Client Secret</b>. <span id="kickKeyState"></span></p>
+    <div class="field"><label>Client ID</label><input id="kickId" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label>Client Secret</label><input id="kickSecret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="(sin cambiar)"></div>
+    <button class="secondary" id="saveKick" style="width:100%">Guardar clave de Kick</button>
+
     <h3>Ayuda</h3>
     <div class="help"><ul>
       <li>Si dice <b>Desconectado</b>: tocá <b>Conectar</b> y en la TV aceptá <b>"Permitir siempre"</b>.</li>
@@ -297,6 +318,7 @@ $$('nav button').forEach((b) => b.addEventListener('click', () => {
   $$('nav button').forEach((x) => x.classList.toggle('active', x === b));
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'v-' + b.dataset.view));
   if (b.dataset.view === 'apps' && !appsLoaded) loadApps();
+  if (b.dataset.view === 'channels') loadLive();
 }));
 
 // ---------- Sheets ----------
@@ -385,14 +407,53 @@ async function loadApps() {
   tizenPkg = r.tizentube; appsLoaded = true;
   const apps = r.apps.map((p) => ({ p, n: appName(p) })).sort((a, b) => (b.p === tizenPkg) - (a.p === tizenPkg) || a.n.localeCompare(b.n));
   list.innerHTML = '';
+  const known = r.known || {};
+  const tiles = {};
+  // Botón grande de TizenTube con su ícono real
+  const setHero = (info) => {
+    if (!info || !info.icon) return;
+    const ic = $('#heroTizen .ic');
+    const img = new Image(); img.alt = '';
+    img.onload = () => { ic.textContent = ''; ic.style.background = 'transparent'; ic.style.overflow = 'hidden'; img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:14px'; ic.appendChild(img); };
+    img.src = info.icon;
+  };
+  if (tizenPkg && known[tizenPkg]) setHero(known[tizenPkg]);
   for (const { p, n } of apps) {
     const k = KNOWN[p]; const isTT = p === tizenPkg;
     const b = document.createElement('button'); b.className = 'app';
     b.innerHTML = `<span class="ic" style="background:${isTT ? '#ff0033' : k ? k[1] : appColor(p)}">${isTT ? '▶' : k ? k[2] : n[0]}</span><span></span>`;
     b.lastChild.textContent = n; b.title = p;
-    b.addEventListener('click', () => { buzz(); api('launch', { pkg: p }); toast('Abriendo ' + n); });
+    b.addEventListener('click', () => { buzz(); api('launch', { pkg: p }); toast('Abriendo ' + b.lastChild.textContent); });
     list.appendChild(b);
+    tiles[p] = b;
+    if (known[p]) applyInfo(b, known[p]);
   }
+  // Ícono y nombre reales de las que todavía no están guardadas (de a una, la TV tiene poca memoria).
+  const missing = apps.map((a) => a.p).filter((p) => !known[p]);
+  for (const p of missing) {
+    if (!appsLoaded || !tiles[p].isConnected) break;
+    tiles[p].classList.add('loading');
+    try {
+      const res = await fetch('/api/appinfo?pkg=' + encodeURIComponent(p));
+      const info = await res.json();
+      if (!info.error) { applyInfo(tiles[p], info); if (p === tizenPkg) setHero(info); }
+    } catch {}
+    tiles[p].classList.remove('loading');
+  }
+}
+function applyInfo(tile, info) {
+  if (info.label) tile.lastChild.textContent = info.label;
+  if (!info.icon) return;
+  const ic = tile.querySelector('.ic');
+  const img = new Image();
+  img.alt = ''; img.decoding = 'async';
+  img.onload = () => {
+    ic.textContent = '';
+    ic.classList.add('real', info.kind === 'banner' ? 'banner' : 'icon');
+    ic.style.background = info.bg || (info.kind === 'banner' ? '#000' : 'transparent');
+    ic.appendChild(img);
+  };
+  img.src = info.icon;
 }
 $('#reloadApps').addEventListener('click', loadApps);
 
@@ -412,27 +473,73 @@ function setAvatar(el, src, name) {
   img.onload = () => { el.textContent = ''; el.appendChild(img); };
   img.src = src;
 }
+const chanRows = { yt: [], kick: [] };
 function renderChannels() {
   const yt = $('#ytList'), kk = $('#kickList'); yt.innerHTML = ''; kk.innerHTML = '';
+  chanRows.yt = []; chanRows.kick = [];
+  const row = (cls) => {
+    const b = document.createElement('button'); b.className = 'chan ' + cls;
+    b.innerHTML = `<span class="av"></span><span class="info"><b></b><small></small></span><span class="live checking" aria-live="polite">···</span>`;
+    return b;
+  };
   for (const c of cfg.youtubeChannels || []) {
-    const b = document.createElement('button'); b.className = 'chan yt';
-    b.innerHTML = `<span class="av"></span><span><b></b><small></small></span><span class="go">Buscar</span>`;
+    const b = row('yt');
     setAvatar(b.querySelector('.av'), c.logo || LOGOS.yt[(c.query || c.name).toLowerCase()] || LOGOS.yt[c.name.toLowerCase()], c.name);
-    b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'TizenTube: "' + c.query + '"';
+    b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'Buscar en TizenTube';
+    b.dataset.sub = 'Buscar en TizenTube';
     b.addEventListener('click', () => search(c.query));
-    yt.appendChild(b);
+    yt.appendChild(b); chanRows.yt.push(b);
   }
   for (const c of cfg.kickChannels || []) {
-    const b = document.createElement('button'); b.className = 'chan kick';
-    b.innerHTML = `<span class="av"></span><span><b></b><small></small></span><span class="go">En vivo</span>`;
+    const b = row('kick');
     setAvatar(b.querySelector('.av'), c.logo || LOGOS.kick[String(c.slug).toLowerCase()], c.name);
-    b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'App de Kick · ' + c.slug;
+    b.querySelector('b').textContent = c.name; b.querySelector('small').textContent = 'Abrir en la app de Kick';
+    b.dataset.sub = 'Abrir en la app de Kick';
+    chanRows.kick.push(b);
     b.addEventListener('click', async () => { buzz(); const r = await api('kick', { slug: c.slug }); if (r.ok) toast(r.mode === 'busy' ? 'Ya estoy abriendo Kick, esperá…' : 'Abriendo Kick: ' + c.name + ' (≈20 s)'); });
     kk.appendChild(b);
   }
   $('#ytCfg').value = (cfg.youtubeChannels || []).map((c) => `${c.name} | ${c.query}`).join('\n');
   $('#kickCfg').value = (cfg.kickChannels || []).map((c) => `${c.name} | ${c.slug}`).join('\n');
+  loadLive();
 }
+
+// ---------- ONLINE / OFFLINE ----------
+const fmtViewers = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace('.0', '') + ' mil' : String(n));
+function paintLive(b, st) {
+  const pill = b.querySelector('.live'), sub = b.querySelector('small');
+  pill.classList.remove('checking', 'on', 'off', 'unk');
+  if (!st || st.live == null) { pill.classList.add('unk'); pill.textContent = '¿?'; pill.title = (st && st.error) || 'No se pudo comprobar'; sub.textContent = b.dataset.sub; return; }
+  if (st.live) {
+    pill.classList.add('on'); pill.textContent = 'ONLINE';
+    const parts = [];
+    if (st.viewers != null) parts.push(fmtViewers(st.viewers) + ' viendo');
+    if (st.title) parts.push(st.title);
+    sub.textContent = parts.join(' · ') || b.dataset.sub;
+  } else {
+    pill.classList.add('off'); pill.textContent = 'OFFLINE'; sub.textContent = b.dataset.sub;
+  }
+}
+let liveTimer = null, liveBusy = false;
+async function loadLive() {
+  if (liveBusy) return; liveBusy = true;
+  try {
+    const r = await fetch('/api/live').then((x) => x.json());
+    chanRows.yt.forEach((b, i) => paintLive(b, r.yt && r.yt[i]));
+    chanRows.kick.forEach((b, i) => paintLive(b, r.kick && r.kick[i]));
+  } catch {
+    [...chanRows.yt, ...chanRows.kick].forEach((b) => paintLive(b, null));
+  } finally { liveBusy = false; }
+}
+// Se actualiza solo cada 60 s mientras la pestaña Canales está abierta y la página visible.
+function scheduleLive() {
+  clearInterval(liveTimer);
+  liveTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && $('#v-channels').classList.contains('active')) loadLive();
+  }, 60000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && $('#v-channels').classList.contains('active')) loadLive(); });
+scheduleLive();
 async function search(q) { if (!q) return; buzz(); toast('Buscando "' + q + '" en TizenTube…'); const r = await api('search', { query: q }); if (r.mode) toast('Listo (' + (r.mode === 'intent' ? 'link' : 'escribiendo') + ')'); }
 $('#freeSearchBtn').addEventListener('click', () => search($('#freeSearch').value.trim()));
 $('#freeSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') search(e.target.value.trim()); });
@@ -449,6 +556,8 @@ async function refresh() {
   if (!s.config) return;
   cfg = s.config; setStatus(s.connected, s.tvIp);
   if (s.onTv) { $('#tvName').textContent = 'Chromecast'; $('#ipField').style.display = 'none'; $('#connectBtn').textContent = 'Reconectar'; }
+  $('#kickId').value = cfg.kickClientId || '';
+  $('#kickKeyState').textContent = cfg.kickKeySaved ? '✅ Clave guardada.' : '';
   if (s.urls && s.urls.length) { $('#urlBox').style.display = ''; $('#urls').textContent = s.urls.join('  ·  '); }
   $('#ip').value = s.tvIp || ''; $('#ttPkg').value = cfg.tizentubePackage || ''; $('#searchMode').value = cfg.searchMode || 'intent';
   renderChannels();
@@ -458,6 +567,12 @@ $('#connectBtn').addEventListener('click', async () => {
   const r = await api('connect', { ip: $('#ip').value });
   $('#connectMsg').textContent = r.connected ? '✅ Conectado' : '❌ ' + (r.message || 'No se pudo conectar') + ' — si apareció el aviso en la TV, aceptalo y tocá Conectar otra vez.';
   appsLoaded = false; refresh();
+});
+$('#saveKick').addEventListener('click', async () => {
+  const body = { kickClientId: $('#kickId').value.trim() };
+  if ($('#kickSecret').value.trim()) body.kickClientSecret = $('#kickSecret').value.trim();
+  const r = await api('config', body);
+  if (r.ok) { $('#kickSecret').value = ''; toast('Clave de Kick guardada'); refresh(); }
 });
 $('#pairBtn').addEventListener('click', async () => {
   $('#pairMsg').textContent = 'Vinculando…';

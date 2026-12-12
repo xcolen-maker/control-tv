@@ -13,3 +13,7 @@ adbkey.pub
 
 # Configuración local del editor
 .claude/
+
+# Íconos guardados por el servidor
+icons/
+.tmp/

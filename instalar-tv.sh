@@ -10,7 +10,7 @@ pkg install -y nodejs-lts android-tools
 echo ">> Copiando el control remoto..."
 SRC=/sdcard/Download/tv-remote
 mkdir -p ~/tv-remote
-cp -r "$SRC"/server.js "$SRC"/public ~/tv-remote/
+cp -r "$SRC"/*.js "$SRC"/public ~/tv-remote/
 echo ">> Configurando arranque automatico..."
 mkdir -p ~/.termux/boot
 cp "$SRC/boot.sh" ~/.termux/boot/tv-remote.sh

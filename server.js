@@ -13,15 +13,31 @@ const CONFIG_FILE = path.join(ROOT, 'config.json');
 // Si corre dentro de la TV (Termux), la TV se controla a sí misma por 127.0.0.1.
 const ON_TV = /com\.termux/.test(process.env.PREFIX || '');
 
+// Autoactualización en la TV: copia lo que haya nuevo en /sdcard/Download/tv-remote
+// (módulos .js y el script de arranque). server.js y public/ ya los copia boot.sh.
+if (ON_TV) {
+  const SRC = '/sdcard/Download/tv-remote';
+  try {
+    for (const f of fs.readdirSync(SRC)) {
+      if (f.endsWith('.js') && f !== 'server.js') fs.copyFileSync(path.join(SRC, f), path.join(ROOT, f));
+    }
+    const boot = path.join(process.env.HOME || '', '.termux', 'boot', 'tv-remote.sh');
+    if (fs.existsSync(path.join(SRC, 'boot.sh')) && fs.existsSync(path.dirname(boot))) {
+      fs.copyFileSync(path.join(SRC, 'boot.sh'), boot);
+      fs.chmodSync(boot, 0o755);
+    }
+  } catch {}
+}
+
 // ---------- Config ----------
 const DEFAULT_CONFIG = {
   tvIp: ON_TV ? '127.0.0.1' : '',
   tizentubePackage: '',          // vacío = se detecta solo en la TV
   searchMode: 'intent',          // 'intent' (deep link de búsqueda) o 'macro' (abre la app y escribe)
   youtubeChannels: [
-    { name: 'Davoo Xeneize', query: 'Davoo Xeneize' },
-    { name: 'La Cobra', query: 'La Cobra' },
-    { name: 'BenitoSDR', query: 'BenitoSDR' },
+    { name: 'Davoo Xeneize', query: 'Davoo Xeneize', channelId: 'UCiivq2F50ddJ7BkBGILuTKQ' },
+    { name: 'La Cobra', query: 'La Cobra', channelId: 'UCCfPkh8osJPC2pPq283kKXg' },
+    { name: 'BenitoSDR', query: 'BenitoSDR', channelId: 'UC2uQkM2SCtYCI-ZF3Qa73OQ' },
   ],
   kickChannels: [
     { name: 'Davoo Xeneize', slug: 'davooxeneize' },
@@ -197,6 +213,154 @@ async function listApps() {
   return [...pkgs].sort();
 }
 
+// ---------- ¿Está en vivo? (Kick y YouTube) ----------
+const WEB_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  'Accept-Language': 'es-AR,es;q=0.9',
+};
+const KNOWN_YT_IDS = {
+  'davoo xeneize': 'UCiivq2F50ddJ7BkBGILuTKQ', davooxeneize: 'UCiivq2F50ddJ7BkBGILuTKQ',
+  'la cobra': 'UCCfPkh8osJPC2pPq283kKXg', lacobra: 'UCCfPkh8osJPC2pPq283kKXg',
+  benitosdr: 'UC2uQkM2SCtYCI-ZF3Qa73OQ', 'benito sdr': 'UC2uQkM2SCtYCI-ZF3Qa73OQ',
+};
+const liveCache = new Map(); // clave → { at, value }
+const LIVE_TTL = 60 * 1000;
+
+async function fetchText(url, accept) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(url, { headers: { ...WEB_HEADERS, ...(accept ? { Accept: accept } : {}) }, signal: ctrl.signal, redirect: 'follow' });
+    return { status: r.status, text: await r.text() };
+  } finally { clearTimeout(t); }
+}
+
+// API oficial de Kick (https://dev.kick.com): token de aplicación con Client ID + Client Secret.
+let kickToken = null; // { value, exp }
+async function kickAppToken() {
+  if (kickToken && Date.now() < kickToken.exp) return kickToken.value;
+  const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: config.kickClientId, client_secret: config.kickClientSecret });
+  const r = await fetch('https://id.kick.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+  if (!r.ok) throw new Error(`Kick no aceptó la clave (${r.status}). Revisá Client ID y Secret en Ajustes.`);
+  const j = await r.json();
+  kickToken = { value: j.access_token, exp: Date.now() + Math.max(60, (j.expires_in || 3600) - 120) * 1000 };
+  return kickToken.value;
+}
+async function kickLiveOfficial(slug) {
+  const token = await kickAppToken();
+  const r = await fetch(`https://api.kick.com/public/v1/channels?slug=${encodeURIComponent(slug)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+  if (r.status === 401) { kickToken = null; throw new Error('Clave de Kick vencida, reintentando'); }
+  if (!r.ok) throw new Error(`Kick respondió ${r.status}`);
+  const ch = ((await r.json()).data || [])[0];
+  if (!ch) throw new Error('Canal de Kick no encontrado');
+  const st = ch.stream || {};
+  return st.is_live ? { live: true, title: ch.stream_title || null, viewers: st.viewer_count ?? null } : { live: false };
+}
+
+async function kickLive(slug) {
+  if (config.kickClientId && config.kickClientSecret) return kickLiveOfficial(slug);
+  const { status, text } = await fetchText(`https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`, 'application/json');
+  if (status === 403) throw new Error('Kick bloquea esta consulta. Poné tu clave de la API de Kick en Ajustes.');
+  if (status !== 200) throw new Error(`Kick respondió ${status}`);
+  const j = JSON.parse(text);
+  const ls = j.livestream;
+  return ls ? { live: true, title: ls.session_title || null, viewers: ls.viewer_count ?? null } : { live: false };
+}
+
+// En YouTube, /channel/ID/live apunta al video en vivo si hay uno. Un vivo solo programado cuenta como offline.
+async function youtubeLive(channelId) {
+  const { status, text } = await fetchText(`https://www.youtube.com/channel/${channelId}/live`);
+  if (status !== 200) throw new Error(`YouTube respondió ${status}`);
+  const onWatch = /<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=/.test(text);
+  const live = onWatch && /"isLive":true|"isLiveNow":true/.test(text) && !/"isUpcoming":true/.test(text);
+  const title = live ? ((text.match(/<meta name="title" content="([^"]*)"/) || [])[1] || null) : null;
+  return { live, title: title && title.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'") };
+}
+
+// Canal agregado a mano sin ID: se busca por @nombre una vez y se guarda.
+async function resolveYoutubeId(ch) {
+  if (ch.channelId) return ch.channelId;
+  const key = String(ch.query || ch.name).toLowerCase().trim();
+  let id = KNOWN_YT_IDS[key] || KNOWN_YT_IDS[String(ch.name).toLowerCase().trim()];
+  if (!id) {
+    const handle = String(ch.query || ch.name).replace(/\s+/g, '');
+    const { text } = await fetchText(`https://www.youtube.com/@${encodeURIComponent(handle)}`);
+    id = (text.match(/"externalId":"(UC[\w-]{22})"/) || [])[1];
+  }
+  if (id) { ch.channelId = id; saveConfig(); }
+  return id || null;
+}
+
+async function cachedLive(key, fn) {
+  const c = liveCache.get(key);
+  if (c && Date.now() - c.at < LIVE_TTL) return c.value;
+  let value;
+  try { value = await fn(); } catch (e) { value = c ? { ...c.value, stale: true } : { live: null, error: e.message }; }
+  liveCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+async function allLive() {
+  const yt = await Promise.all((config.youtubeChannels || []).map(async (ch) => {
+    const id = await resolveYoutubeId(ch).catch(() => null);
+    if (!id) return { live: null, error: 'No encontré el canal de YouTube' };
+    return cachedLive(`yt:${id}`, () => youtubeLive(id));
+  }));
+  const kick = await Promise.all((config.kickChannels || []).map((ch) => cachedLive(`kick:${ch.slug}`, () => kickLive(ch.slug))));
+  return { yt, kick, checkedAt: Date.now() };
+}
+
+// ---------- Íconos y nombres reales (leídos del APK de cada app, como el inicio de la TV) ----------
+const { appInfo, argbToCss } = require('./apkinfo');
+const ICON_DIR = path.join(ROOT, 'icons');
+const TMP_DIR = path.join(ROOT, '.tmp');
+let iconQueue = Promise.resolve();
+const iconPending = new Map();
+
+function readMeta(pkg) { try { return JSON.parse(fs.readFileSync(path.join(ICON_DIR, `${pkg}.json`), 'utf8')); } catch { return null; } }
+
+async function extractAppInfo(pkg) {
+  const r = await sh(`pm path ${pkg}`);
+  const apks = [...r.out.matchAll(/package:(\S+\.apk)/g)].map((m) => m[1]);
+  if (!apks.length) throw new Error('sin APK');
+  const meta = readMeta(pkg);
+  if (meta && meta.apk === apks[0]) return meta; // misma versión instalada → usar lo guardado
+  fs.mkdirSync(ICON_DIR, { recursive: true });
+  // Dentro de la TV los APK se pueden leer directo; si no, se copian por adb.
+  let files = apks.filter((f) => { try { fs.accessSync(f, fs.constants.R_OK); return true; } catch { return false; } });
+  let tmp = null;
+  if (files.length !== apks.length) {
+    tmp = path.join(TMP_DIR, pkg);
+    fs.mkdirSync(tmp, { recursive: true });
+    files = [];
+    for (const [i, apk] of apks.entries()) {
+      // Solo hacen falta la base y los splits de recursos/densidad (no las librerías nativas).
+      if (i > 0 && /split_config\.(arm|x86)/.test(apk)) continue;
+      const dest = path.join(tmp, `${i}.apk`);
+      const p = await adb(['-s', serial(), 'pull', apk, dest], 180000);
+      if (p.ok) files.push(dest);
+    }
+  }
+  try {
+    const info = appInfo(files);
+    const img = info.banner || info.icon;
+    const out = { apk: apks[0], label: info.label || null, kind: info.banner ? 'banner' : info.icon ? 'icon' : null, ext: img ? img.ext : null, bg: argbToCss(img && img.bg) };
+    if (img) fs.writeFileSync(path.join(ICON_DIR, `${pkg}.${img.ext}`), img.data);
+    fs.writeFileSync(path.join(ICON_DIR, `${pkg}.json`), JSON.stringify(out));
+    return out;
+  } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// Una app por vez (la TV tiene poca memoria); pedidos repetidos comparten el mismo trabajo.
+function getAppInfo(pkg) {
+  if (!/^[\w.]+$/.test(pkg)) return Promise.reject(new Error('paquete inválido'));
+  if (iconPending.has(pkg)) return iconPending.get(pkg);
+  const job = iconQueue.then(() => extractAppInfo(pkg)).finally(() => iconPending.delete(pkg));
+  iconQueue = job.catch(() => {});
+  iconPending.set(pkg, job);
+  return job;
+}
+
 let cachedTizenTube = null;
 async function tizentubePackage() {
   if (config.tizentubePackage) return config.tizentubePackage;
@@ -315,7 +479,8 @@ async function lanIps() {
 const routes = {
   'GET /api/status': async () => ({
     connected: await isConnected(), tvIp: config.tvIp, adb: ADB, onTv: ON_TV,
-    urls: (await lanIps()).map((ip) => `http://${ip}:${PORT}`), config,
+    urls: (await lanIps()).map((ip) => `http://${ip}:${PORT}`),
+    config: { ...config, kickClientSecret: undefined, kickKeySaved: !!(config.kickClientId && config.kickClientSecret) },
   }),
   'POST /api/connect': async (b) => {
     if (b.ip && !ON_TV) { config.tvIp = b.ip.trim(); saveConfig(); }
@@ -349,7 +514,20 @@ const routes = {
     return { ok: true };
   },
   'POST /api/clear': async () => { fire(`input keyevent 123 ${'67 '.repeat(60)}`); return { ok: true }; },
-  'GET /api/apps': async () => ({ apps: await listApps(), tizentube: await tizentubePackage() }),
+  'GET /api/apps': async () => {
+    const apps = await listApps();
+    // Lo que ya está guardado viene incluido para que la lista salga con nombres e íconos al instante.
+    const known = {};
+    for (const p of apps) { const m = readMeta(p); if (m) known[p] = { label: m.label, kind: m.kind, bg: m.bg, icon: m.ext ? `/api/icon?pkg=${p}&v=${encodeURIComponent(m.apk.length + m.apk.slice(-12))}` : null }; }
+    return { apps, known, tizentube: await tizentubePackage() };
+  },
+  'GET /api/live': async () => allLive(),
+  'GET /api/appinfo': async (_b, url) => {
+    const pkg = url.searchParams.get('pkg') || '';
+    await requireTv();
+    const m = await getAppInfo(pkg);
+    return { pkg, label: m.label, kind: m.kind, bg: m.bg, icon: m.ext ? `/api/icon?pkg=${pkg}&v=${encodeURIComponent(m.apk.length + m.apk.slice(-12))}` : null };
+  },
   'POST /api/launch': async (b) => { await requireTv(); await launch(b.pkg); return { ok: true }; },
   'POST /api/tizentube': async () => {
     const pkg = await tizentubePackage();
@@ -366,16 +544,26 @@ const routes = {
   // Reinicia el servidor: el loop de boot.sh lo vuelve a levantar con la versión nueva.
   'POST /api/restart': async () => { setTimeout(() => process.exit(0), 300); return { ok: true }; },
   'POST /api/config': async (b) => {
-    for (const k of ['tizentubePackage', 'searchMode', 'youtubeChannels', 'kickChannels']) if (k in b) config[k] = b[k];
-    cachedTizenTube = null; saveConfig(); return { config };
+    for (const k of ['tizentubePackage', 'searchMode', 'youtubeChannels', 'kickChannels', 'kickClientId', 'kickClientSecret']) if (k in b) config[k] = typeof b[k] === 'string' ? b[k].trim() : b[k];
+    if ('kickClientId' in b || 'kickClientSecret' in b) { kickToken = null; [...liveCache.keys()].filter((k) => k.startsWith('kick:')).forEach((k) => liveCache.delete(k)); }
+    cachedTizenTube = null; saveConfig(); return { ok: true };
   },
 };
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (req.method === 'GET' && url.pathname === '/api/icon') {
+    const pkg = url.searchParams.get('pkg') || '';
+    const m = /^[\w.]+$/.test(pkg) && readMeta(pkg);
+    const file = m && m.ext && path.join(ICON_DIR, `${pkg}.${m.ext}`);
+    if (!file || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    const type = { jpg: 'image/jpeg', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp' }[m.ext] || 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+    return fs.createReadStream(file).pipe(res);
+  }
   const handler = routes[`${req.method} ${url.pathname}`];
   if (handler) {
-    try { send(res, 200, await handler(req.method === 'POST' ? await body(req) : {})); }
+    try { send(res, 200, await handler(req.method === 'POST' ? await body(req) : {}, url)); }
     catch (e) { send(res, 500, { error: e.message }); }
     return;
   }
